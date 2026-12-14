@@ -1,6 +1,6 @@
 # Third-party notices
 
-The icons in `skills/ota/site/index.html` are from Phosphor Icons.
+The icons in `skills/ota/site/index.html` and the README images are from Phosphor Icons.
 
 MIT License
 
