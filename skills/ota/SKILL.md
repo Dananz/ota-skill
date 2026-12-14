@@ -35,44 +35,31 @@ Give the `LINK:` value as a labelled Markdown link on its own line, say which br
 - If it says `ICON: no OTA ribbon`, the build is fine and keeps its normal icon. Mention it.
 - A published page is not proof that the app installed. Only the user can confirm that.
 
-## Configuration
+## Personal settings
 
-Everything is optional and lives in `~/.ota/config.json` on the Mac, never in this skill or in a project.
+Settings live in `~/.config/ota`, never in this skill or in a project, so skill updates do not touch them. All of it is optional.
+
+- **`NOTES.md`**: the user's own rules for their Macs and projects. If it exists, read it before the first build of a session. It wins over this file.
+- **`projects.json`**: Expo apps, see below.
+- **`site/`**: files added to every install page, such as fonts and background photos. `site/custom.css` is linked automatically. It can set `--font`.
+- **`config.json`**:
 
 | Key | Meaning |
 | --- | --- |
 | `team` | Apple team ID. Default: the team set in the Xcode project |
 | `devices` | Device identifiers (UDIDs) every build must be signed for |
 | `build_host` | SSH destination, such as `me@my-mac`, when another Mac builds |
+| `build_host_name` | That Mac's `scutil --get LocalHostName`. With it, the same file works on every Mac |
 | `remote_script` | Path of `ota.py` on that Mac. Default `~/.claude/skills/ota/ota.py` |
 | `projects_root` | Where a relative `--project` is looked up. Default `~/Code` |
 | `ribbon` | `false` keeps the normal app icon |
 | `port`, `local_port` | Tailscale and loopback ports. Default 9800 and 19800 |
 
-With `build_host`, `--project` is required and names a folder on that Mac. Code that exists only here must be pushed and checked out there first.
+When another Mac builds, `--project` is required and names a folder on that Mac. Code that exists only here must be pushed and checked out there first.
 
 ## Expo apps
 
-An Expo app needs an entry in `~/.ota/projects.json`, keyed by its Git remote:
-
-```json
-{
-  "github.com/acme/shop": {
-    "slug": "shop",
-    "kind": "expo",
-    "bundle": "com.acme.shop.dev",
-    "app_dir": "apps/mobile",
-    "build": ["scripts/build-dev-client.sh"],
-    "product": "ios/build/Build/Products/Debug-iphoneos/*.app",
-    "env": { "APP_VARIANT": "dev" },
-    "native_extra": ["targets", "modules", "plugins"],
-    "icon": "assets/icon.png"
-  }
-}
-```
-
-- `build` is a script in the repository, relative to its root. It must leave one signed development `.app` at `product`, relative to `app_dir`. `{app}` and `{work}` in `env` become the app folder and a scratch folder.
-- `native_extra` lists folders whose changes need a new native build, when Expo's fingerprint does not cover them.
+- If the output says `Expo app without an entry`, set the project up yourself by following [references/expo-setup.md](references/expo-setup.md). It is needed once per project. Do not send the user to edit JSON.
 - The page gets a second button that opens the app on the Metro server of the same checkout. If it prints `EXPO: no Metro runs from this checkout`, start Metro the project's way, then run it again.
 - If native code did not change, the script skips the build and only refreshes that button. `--force` builds anyway.
 
@@ -90,4 +77,4 @@ An Expo app needs an entry in `~/.ota/projects.json`, keyed by its Git remote:
 - **Expo's own fingerprint** includes the generated `ios/` folder. The script leaves it out.
 - Logs: `~/.ota/work/<app>/build.log` and `~/.ota/server.log`.
 
-Tests: `OTA_STATE=/nonexistent python3 -m unittest test_ota` in this folder.
+Tests: `OTA_CONFIG=/nonexistent python3 -m unittest test_ota` in this folder.

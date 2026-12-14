@@ -30,9 +30,10 @@ from server import metro_is_live
 SKILL = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("OTA_STATE", Path.home() / ".ota"))
 SITE = STATE / "site"
+SETTINGS = Path(os.environ.get("OTA_CONFIG", Path.home() / ".config/ota"))  # yours, skill updates never touch it
 
 try:
-    CONFIG = json.loads((STATE / "config.json").read_text())
+    CONFIG = json.loads((SETTINGS / "config.json").read_text())
 except FileNotFoundError:
     CONFIG = {}
 except ValueError as error:
@@ -41,6 +42,7 @@ except ValueError as error:
 TEAM = CONFIG.get("team")                    # default: the team set in the Xcode project
 DEVICES = CONFIG.get("devices", [])          # device identifiers every build must be signed for
 BUILD_HOST = CONFIG.get("build_host")        # ssh destination of the Mac that builds, when it is not this one
+BUILD_HOST_NAME = CONFIG.get("build_host_name")  # its local host name, so one config can serve every Mac
 REMOTE_SCRIPT = CONFIG.get("remote_script", "~/.claude/skills/ota/ota.py")
 PROJECTS_ROOT = Path(CONFIG.get("projects_root", "~/Code")).expanduser()
 PUBLIC_PORT = CONFIG.get("port", 9800)
@@ -94,7 +96,7 @@ def project_exception(root):
     if not url.strip():
         return None
     with contextlib.suppress(FileNotFoundError):
-        return json.loads((STATE / "projects.json").read_text()).get(remote_key(url))
+        return json.loads((SETTINGS / "projects.json").read_text()).get(remote_key(url))
     return None
 
 
@@ -156,7 +158,7 @@ def find_apps(start, probe=ios_apps):
             if any(folder.is_relative_to(s) for s in skipped):
                 continue
             if has_expo(folder, files):
-                refused.append(f"{folder}: Expo app without an entry in ~/.ota/projects.json")
+                refused.append(f"{folder}: Expo app without an entry in ~/.config/ota/projects.json")
                 skipped.append(folder)
                 continue
             if any(f.startswith("capacitor.config.") for f in files):
@@ -270,7 +272,7 @@ def stamp_app(app, bundle, work):
 def build_xcode(app, work):
     team = TEAM or app.get("team")
     if not team:
-        raise Stop(f'no signing team. Set one in Xcode, or add {{"team": "YOURTEAMID"}} to {STATE / "config.json"}')
+        raise Stop(f'no signing team. Set one in Xcode, or add {{"team": "YOURTEAMID"}} to {SETTINGS / "config.json"}')
     archive, export = work / "App.xcarchive", work / "export"
     for old in (archive, export):
         shutil.rmtree(old, ignore_errors=True)
@@ -294,6 +296,10 @@ def build_xcode(app, work):
 def build_expo(app, work):
     root, folder = app["root"], app["root"] / app["app_dir"]
     command = [root / app["build"][0], *app["build"][1:]]
+    # Some build scripts regenerate ios/ only when it looks older than the sources. Make sure it does.
+    for pattern in app.get("mark_stale", []):
+        for generated in folder.glob(pattern):
+            os.utime(generated, (0, 0))
     run_logged(command, work / "build.log", cwd=root, env=build_env(app))
     products = glob.glob(str(folder / app["product"]))
     if len(products) != 1:
@@ -379,7 +385,7 @@ def native_fingerprint(app):
         raise Stop(f"dependencies are not installed in {app['root']}")
     out = run(["node", tools[-1], "fingerprint:generate", "--platform", "ios"], cwd=folder, env=build_env(app))
     extras = {name: tree_digest(folder / name) for name in app.get("native_extra", [])}
-    extras["recipe"] = {key: str(value) for key, value in app.items() if key not in ("root", "language")}
+    extras["recipe"] = {key: str(value) for key, value in app.items() if key not in ("root", "language", "background")}
     return combine_fingerprint(json.loads(out[out.index("{"):])["sources"], extras)
 
 
@@ -581,10 +587,12 @@ def page_url(slug):
     return f"https://{tailnet_host()}:{PUBLIC_PORT}/{slug}"
 
 
-def install_page(name, language):
+def install_page(name, language, background=None):
     """The page in one language. To add a language, add it to strings.json."""
+    style = '<link rel="stylesheet" href="custom.css">' if (SETTINGS / "site/custom.css").is_file() else ""
+    photo = f' photo" style="--photo: url({quote(background)})' if background else ""
     text = json.loads((SKILL / "site/strings.json").read_text())[language]
-    words = {**{key: html.escape(value) for key, value in text.items()}, "lang": language, "name": html.escape(name),
+    words = {**{key: html.escape(value) for key, value in text.items()}, "lang": language, "name": html.escape(name), "style": style, "photo": photo,
              "title": html.escape(text["title"].format(name=name)), "strings": json.dumps(text, ensure_ascii=False)}
     return re.sub(r"{{(\w+)}}", lambda match: words[match[1]], (SKILL / "site/index.html").read_text())
 
@@ -597,9 +605,11 @@ def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
     ensure_server()
     base = page_url(slug)
     release = SITE / ".releases" / f"{slug}@{time.time_ns()}"
-    release.mkdir(parents=True)
+    if (SETTINGS / "site").is_dir():
+        shutil.copytree(SETTINGS / "site", release)
+    release.mkdir(parents=True, exist_ok=True)
     name = info.get("CFBundleDisplayName") or info["CFBundleName"]
-    (release / "index.html").write_text(install_page(name, app["language"]))
+    (release / "index.html").write_text(install_page(name, app["language"], app.get("background")))
     write_icon(app, unpacked, info, release / "icon.png")
     shutil.copy2(ipa, release / "app.ipa")
     (release / "manifest.plist").write_bytes(manifest(base, info))
@@ -689,7 +699,7 @@ def reuse(app, work, fingerprint):
     ensure_server()
     build.update(expo=expo_button(app, info), branch=branch_of(app["root"]))
     fresh = live / ".index.html"
-    fresh.write_text(install_page(build["name"], app["language"]))
+    fresh.write_text(install_page(build["name"], app["language"], app.get("background")))
     fresh.replace(live / "index.html")
     replace_metadata(live, json.dumps(build), lambda: check_page(page_url(app["slug"]), live))
     return page_url(app["slug"])
@@ -755,6 +765,13 @@ def command_off(args):
 
 # ------------------------------------------------------------------ where it runs
 
+def builds_here():
+    if not BUILD_HOST:
+        return True
+    mine = run(["scutil", "--get", "LocalHostName"], check=False).strip() if sys.platform == "darwin" else ""
+    return bool(BUILD_HOST_NAME) and mine.lower() == BUILD_HOST_NAME.lower()
+
+
 def remote_arguments(args):
     if args.command == "run" and not args.project:
         raise Stop(f"builds run on {BUILD_HOST}. Pass --project with a folder there. "
@@ -782,7 +799,7 @@ def in_desktop_session(args):
     command = shlex.join([sys.executable, str(SKILL / "ota.py"), *remote_arguments(args)])
     job.write_bytes(plistlib.dumps({
         "Label": name, "RunAtLoad": True, "StandardOutPath": str(log), "StandardErrorPath": str(log),
-        "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "OTA_STATE": str(STATE)},
+        "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "OTA_STATE": str(STATE), "OTA_CONFIG": str(SETTINGS)},
         "ProgramArguments": ["/bin/bash", "-c", f"{command}; echo $? > {shlex.quote(str(done))}"]}))
     domain = f"gui/{os.getuid()}"
     run(["launchctl", "bootstrap", domain, job])
@@ -825,7 +842,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
     try:
-        if BUILD_HOST:
+        if not builds_here():
             return over_ssh(args)
         if sys.platform != "darwin":
             raise Stop(f"only a Mac can build. Set build_host in {STATE / 'config.json'}")

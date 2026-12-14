@@ -71,7 +71,7 @@ class Detection(Folder):
             self.assertEqual(ota.remote_key(url), "github.com/acme/shop")
         subprocess.run(["git", "-C", self.root, "remote", "add", "origin", "https://github.com/Acme/Shop.git"], check=True)
         self.write("state/projects.json", json.dumps({"github.com/acme/shop": {"slug": "shop", "kind": "expo"}}))
-        with mock.patch.object(ota, "STATE", self.root / "state"):
+        with mock.patch.object(ota, "SETTINGS", self.root / "state"):
             self.assertEqual(ota.pick_app(self.root)["kind"], "expo")
 
 
@@ -310,7 +310,28 @@ class Language(unittest.TestCase):
             self.assertIn(text["install"], page)
 
 
+class Personal(Folder):
+    def test_own_styling_is_used_only_when_present(self):
+        with mock.patch.object(ota, "SETTINGS", self.root):
+            plain = ota.install_page("A", "en")
+            self.assertNotIn("custom.css", plain)
+            self.assertIn('<div class="backdrop" ', plain)
+            self.write("site/custom.css")
+            page = ota.install_page("A", "en", "my photo.jpg")
+            self.assertIn("custom.css", page)
+            self.assertIn("url(my%20photo.jpg)", page)
+
+
 class Remote(unittest.TestCase):
+    def test_one_config_serves_the_building_mac_and_the_others(self):
+        with mock.patch.object(ota, "BUILD_HOST", "me@mac"), mock.patch.object(ota.sys, "platform", "darwin"), \
+                mock.patch.object(ota, "BUILD_HOST_NAME", "Build-Mac"), mock.patch.object(ota, "run", return_value="build-mac\n") as name:
+            self.assertTrue(ota.builds_here())
+            name.return_value = "laptop\n"
+            self.assertFalse(ota.builds_here())
+        with mock.patch.object(ota, "BUILD_HOST", None):
+            self.assertTrue(ota.builds_here())
+
     def test_build_needs_a_remote_folder(self):
         self.enterContext(mock.patch.object(ota, "BUILD_HOST", "me@mac"))
         with self.assertRaisesRegex(ota.Stop, "--project"):

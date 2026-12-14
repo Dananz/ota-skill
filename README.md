@@ -25,7 +25,7 @@ An agent skill that puts your iPhone app on your own phone, over the air. Say "O
 - Python 3.11 or later as `python3`.
 - Tailscale on the Mac and the iPhone, with HTTPS certificates enabled for the tailnet and the `tailscale` command on the Mac's `PATH`.
 
-SwiftUI and other native Xcode projects need no setup. Expo apps need a short entry, see [SKILL.md](skills/ota/SKILL.md#expo-apps). Capacitor is not supported yet.
+SwiftUI and other native Xcode projects need no setup. For an Expo app, your agent sets the project up once. It finds the details itself and asks only when there is a real choice, see [the setup guide](skills/ota/references/expo-setup.md). Capacitor is not supported yet.
 
 ## Install
 
@@ -35,11 +35,11 @@ npx skills add Dananz/ota-skill -g
 
 Or copy `skills/ota` into the folder your agent scans for skills, such as `~/.claude/skills`.
 
-Then ask your agent for an OTA from inside the app's project. Optional settings are in [SKILL.md](skills/ota/SKILL.md#configuration).
+Then ask your agent for an OTA from inside the app's project. Optional settings, your own notes, fonts and backgrounds go in `~/.config/ota`, where updates do not touch them. See [SKILL.md](skills/ota/SKILL.md#personal-settings).
 
 ## What it changes on your Mac
 
-- `~/.ota` holds builds, pages, logs and your settings.
+- `~/.ota` holds builds, pages and logs. `~/.config/ota` holds your settings, if you add any.
 - A small web server starts at login (`~/Library/LaunchAgents/ota-skill.server.19800.plist`). It listens only on the Mac itself.
 - `tailscale serve` publishes it on port 9800 of your tailnet. It never uses Funnel, so nothing is public.
 - Xcode runs with `-allowProvisioningUpdates`, so it can create development certificates and profiles in your Apple account, as it does when you press Run.
