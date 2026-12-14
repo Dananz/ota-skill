@@ -77,25 +77,24 @@ class Detection(Folder):
 
 class Profile(unittest.TestCase):
     def setUp(self):
-        for name, value in (("TEAM", "TEAM123456"), ("DEVICES", ["phone"])):
-            patch = mock.patch.object(ota, name, value)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(ota, "DEVICES", ["phone"])
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def profile(self, **change):
-        return {"Entitlements": {"application-identifier": "TEAM123456.com.x"}, "ProvisionedDevices": ["phone"],
+        return {"Entitlements": {"application-identifier": "TEAM123456.com.x"}, "ProvisionedDevices": ["phone"], "TeamIdentifier": ["TEAM123456"],
                 "ExpirationDate": datetime.now() + timedelta(days=30), **change}
 
     def test_accepts_exact_and_wildcard(self):
-        self.assertEqual(ota.profile_problems(self.profile(), "com.x"), [])
+        self.assertEqual(ota.profile_problems(self.profile(), "com.x", "TEAM123456"), [])
         for pattern in ("*", "com.*"):
             wild = self.profile(Entitlements={"application-identifier": f"TEAM123456.{pattern}"})
             self.assertEqual(ota.profile_problems(wild, "com.x"), [])
 
     def test_rejects_wrong_team_expired_and_missing_phone(self):
-        bad = self.profile(Entitlements={"application-identifier": "OTHERTEAM1.com.x"},
+        bad = self.profile(Entitlements={"application-identifier": "OLDPREFIX1.com.x"}, TeamIdentifier=["OTHERTEAM1"],
                            ExpirationDate=datetime(2020, 1, 1), ProvisionedDevices=["other"])
-        self.assertEqual(len(ota.profile_problems(bad, "com.x")), 3)
+        self.assertEqual(len(ota.profile_problems(bad, "com.x", "TEAM123456")), 3)
 
     def test_works_without_any_configuration(self):
         with mock.patch.object(ota, "TEAM", None), mock.patch.object(ota, "DEVICES", []):
@@ -181,10 +180,8 @@ class Expo(Folder):
     def test_only_an_unambiguous_scheme_opens_expo(self):
         info = {"CFBundleIdentifier": "a.dev", "CFBundleURLTypes": [{"CFBundleURLSchemes": ["shop", "exp+shop", "exp+a.dev"]}]}
         self.assertEqual(ota.launch_link(info, "https://h.ts.net:1"), "exp+a.dev://expo-development-client/?url=https%3A%2F%2Fh.ts.net%3A1")
-        schemes = info["CFBundleURLTypes"][0]["CFBundleURLSchemes"]
-        schemes.pop()
-        self.assertTrue(ota.launch_link(info, "").startswith("exp+shop://"))
-        schemes.pop()
+        self.assertTrue(ota.launch_link(info, "", "exp+shop").startswith("exp+shop://"))
+        info["CFBundleURLTypes"][0]["CFBundleURLSchemes"].pop()
         with self.assertRaises(ota.Stop):
             ota.launch_link(info, "https://h.ts.net:1")
 
@@ -259,11 +256,33 @@ class Publishing(Folder):
         self.assertEqual(ota.proxies(config("http://10.0.0.2:7")), {})
         self.assertEqual(ota.proxies(config("http://127.0.0.1:7/sub")), {})
 
-    def test_failed_refresh_restores_the_metadata(self):
-        self.write("build.json", "old")
-        with self.assertRaises(ota.Stop):
-            ota.replace_metadata(self.root, "new", mock.Mock(side_effect=ota.Stop("no")))
-        self.assertEqual((self.root / "build.json").read_text(), "old")
+    def test_refresh_keeps_the_app_and_renews_everything_else(self):
+        with mock.patch.object(ota, "SITE", self.root), mock.patch.object(ota, "SETTINGS", self.root / "mine"), \
+                mock.patch.multiple(ota, inspect_ipa=mock.Mock(return_value=({}, None)), launch_link=mock.Mock(), ensure_server=mock.Mock(),
+                                    manifest=mock.Mock(return_value=b"m"), expo_button=mock.Mock(return_value=None), page_url=mock.Mock(), branch_of=mock.Mock(return_value="b")):
+            old = self.release("shop@1", "old")
+            for name, data in (("app.ipa", b"ipa"), ("icon.png", b"i"), ("manifest.plist", b"m"), ("index.html", b"old page")):
+                (old / name).write_bytes(data)
+            (old / "build.json").write_text(json.dumps({"name": "Shop", "fingerprint": "f", "sha256": ota.digest_of(old / "app.ipa")}))
+            ota.point(self.root / "shop", old)
+            self.write("mine/site/custom.css", "new")
+            app = {"slug": "shop", "root": self.root, "language": "he"}
+            with mock.patch.object(ota, "check_page", side_effect=ota.Stop("no")), self.assertRaises(ota.Stop):
+                ota.reuse(app, self.root, "f")
+            self.assertEqual((self.root / "shop/index.html").read_text(), "old page")
+            with mock.patch.object(ota, "check_page"):
+                ota.reuse(app, self.root, "f")
+            self.assertIn('lang="he"', (self.root / "shop/index.html").read_text())
+            self.assertEqual((self.root / "shop/custom.css").read_text(), "new")
+            self.assertEqual((self.root / "shop/app.ipa").read_bytes(), b"ipa")
+
+    def test_uninstall_closes_only_its_own_ports(self):
+        self.write("serve.json", json.dumps({"8081": 8081, "9801": 5}))
+        with mock.patch.object(ota, "STATE", self.root), mock.patch.object(ota, "tailscale_json"), mock.patch.object(ota, "say"), \
+                mock.patch.object(ota.Path, "home", return_value=self.root), mock.patch.object(ota, "run") as run, \
+                mock.patch.object(ota, "proxies", return_value={8081: 8081, 9801: 6, 443: 3000}):
+            ota.command_uninstall(None)
+        self.assertEqual([c.args[0] for c in run.call_args_list if c.args[0][0] == "tailscale"], [["tailscale", "serve", "--https=8081", "off"]])
 
     def test_expo_trouble_never_blocks_the_install(self):
         app = {"root": self.root, "app_dir": "."}
@@ -323,6 +342,16 @@ class Personal(Folder):
 
 
 class Remote(unittest.TestCase):
+    def test_a_path_with_spaces_works_and_forwarding_never_loops(self):
+        args = Namespace(command="status", project=None, app=None, lang="en", force=False)
+        with mock.patch.object(ota, "BUILD_HOST", "me@mac"), mock.patch.object(ota, "REMOTE_SCRIPT", "~/my skills/ota.py"), \
+                mock.patch.object(ota.subprocess, "run") as run:
+            ota.over_ssh(args)
+            self.assertIn('"$HOME"/', run.call_args[0][0][-1])
+            self.assertEqual(ota.shlex.split(ota.shlex.split(run.call_args[0][0][-1])[2])[3], "$HOME/my skills/ota.py")
+            with mock.patch.dict(ota.os.environ, {"OTA_FORWARDED": "1"}), self.assertRaisesRegex(ota.Stop, "build_host_name"):
+                ota.over_ssh(args)
+
     def test_one_config_serves_the_building_mac_and_the_others(self):
         with mock.patch.object(ota, "BUILD_HOST", "me@mac"), mock.patch.object(ota.sys, "platform", "darwin"), \
                 mock.patch.object(ota, "BUILD_HOST_NAME", "Build-Mac"), mock.patch.object(ota, "run", return_value="build-mac\n") as name:

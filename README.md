@@ -10,13 +10,13 @@ An agent skill that puts your iPhone app on your own phone, over the air. Say "O
 
 ## What it does
 
-- Finds the app in the checkout, builds a Release archive and signs it with your development team.
+- Finds the app in the checkout and makes a Release build signed with your development team.
 - Checks the signed package before it is published: signature, bundle ID, profile expiry and devices.
-- Publishes one page per app over [Tailscale](https://tailscale.com), visible only to your own devices.
-- Adds an "OTA" ribbon to the icon of the built app, so you can tell it from the store version. Your project files are not changed for it.
+- Publishes one page per app over [Tailscale](https://tailscale.com). Nothing is public, but anyone your tailnet's access rules allow to reach the Mac can open the page. On a shared tailnet, limit the port to your own devices.
+- Adds an "OTA" ribbon to the icon of native Xcode builds, so you can tell it from the store version. Your project files are not changed for it.
 - Keeps the previous page when a build or a check fails.
 - Shows the page in English or Hebrew, matching the language you speak with your agent.
-- For Expo dev clients, adds a button that opens the app on the Metro server of the same checkout.
+- For Expo, installs the dev client your project builds and adds a button that opens the app on the Metro server of the same checkout.
 - Can build on another Mac over SSH, including the signing step that normally fails there.
 
 ## Requirements
@@ -45,13 +45,12 @@ Then ask your agent for an OTA from inside the app's project. Optional settings,
 - Xcode runs with `-allowProvisioningUpdates`, so it can create development certificates and profiles in your Apple account, as it does when you press Run.
 - If a folder has an XcodeGen `project.yml` and no Xcode project, it runs `xcodegen generate` there.
 
-To remove it:
+- For Expo, it also publishes your Metro port the same way.
+
+To remove it, run this from the skill's folder. It closes only the Tailscale ports the skill opened and removes the web server. Then delete `~/.ota`, `~/.config/ota` and the skill itself.
 
 ```bash
-tailscale serve --https=9800 off
-launchctl bootout gui/$(id -u)/ota-skill.server.19800
-rm ~/Library/LaunchAgents/ota-skill.server.19800.plist
-rm -r ~/.ota
+python3 ota.py uninstall
 ```
 
 ## License

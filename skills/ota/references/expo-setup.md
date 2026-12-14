@@ -63,6 +63,7 @@ xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug \
 
 - `build` is relative to the repository root, or absolute. It must leave one signed development `.app` at `product`, relative to `app_dir`.
 - `{app}` and `{work}` in `env` become the app folder and a scratch folder.
+- `scheme` is optional. The Expo button uses the `exp+<bundle>` scheme by default. If the project has only `exp+<slug>`, variants share it and the wrong app can open. Either add `exp+<bundle>` to `scheme` in the app config, with the user's OK, or set `scheme` here to one that only this variant has.
 - `mark_stale` is optional: generated files under `app_dir` to mark as old before building, for scripts that regenerate `ios/` only when it looks outdated.
 - `background` is optional: a photo in `~/.config/ota/site/`.
 

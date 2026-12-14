@@ -65,7 +65,8 @@ When another Mac builds, `--project` is required and names a folder on that Mac.
 
 ## Rules
 
-- Tailnet only. Never `tailscale funnel`.
+- Tailnet only. Never `tailscale funnel`. On a shared tailnet, others may be able to open the page, depending on its access rules.
+- `ota.py uninstall` removes the web server and the skill's Tailscale ports. Run it only when the user asks to remove the skill.
 - Never ask for an Apple password or app-specific password. OTA needs neither. If Xcode asks for a sign-in, stop and say so.
 - Never take over a Tailscale port that belongs to something else.
 - Install and Expo links work only for devices in the signing profile. A new one needs one cable connection to the Mac that builds.
@@ -74,7 +75,7 @@ When another Mac builds, `--project` is required and names a folder on that Mac.
 
 - **Signing over SSH fails** with `errSecInternalComponent`. The script moves SSH builds into the logged-in desktop session. Do not replace that with a direct `xcodebuild`.
 - **iOS ignores loose icon files** while `CFBundleIconName` is in Info.plist. The ribbon depends on removing it before the export signs the app.
-- **Expo's own fingerprint** includes the generated `ios/` folder. The script leaves it out.
+- **Expo's own fingerprint** includes the generated `ios/` folder. The script leaves it out, unless the project tracks `ios/` in Git.
 - Logs: `~/.ota/work/<app>/build.log` and `~/.ota/server.log`.
 
 Tests: `OTA_CONFIG=/nonexistent python3 -m unittest test_ota` in this folder.

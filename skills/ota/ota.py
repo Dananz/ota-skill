@@ -20,7 +20,6 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -37,7 +36,7 @@ try:
 except FileNotFoundError:
     CONFIG = {}
 except ValueError as error:
-    sys.exit(f"STOPPED: {STATE / 'config.json'} is not valid JSON: {error}")
+    sys.exit(f"STOPPED: {SETTINGS / 'config.json'} is not valid JSON: {error}")
 
 TEAM = CONFIG.get("team")                    # default: the team set in the Xcode project
 DEVICES = CONFIG.get("devices", [])          # device identifiers every build must be signed for
@@ -314,13 +313,15 @@ def build_expo(app, work):
     return ipa
 
 
-def profile_problems(profile, bundle, now=None):
+def profile_problems(profile, bundle, team=None, now=None):
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     identifier = profile.get("Entitlements", {}).get("application-identifier", "")
     problems = []
-    team, _, pattern = identifier.partition(".")
-    if (TEAM and team != TEAM) or not (pattern == bundle or pattern.endswith("*") and bundle.startswith(pattern[:-1])):
-        problems.append(f"signed for {identifier or 'nothing'}, expected {TEAM or 'your team'}.{bundle}")
+    pattern = identifier.partition(".")[2]  # the prefix is not always the team
+    if team and team not in profile.get("TeamIdentifier", []):
+        problems.append(f"signed by team {', '.join(profile.get('TeamIdentifier', [])) or 'unknown'}, expected {team}")
+    if not (pattern == bundle or pattern.endswith("*") and bundle.startswith(pattern[:-1])):
+        problems.append(f"signed for {identifier or 'nothing'}, expected {bundle}")
     if profile.get("ExpirationDate", now) <= now:
         problems.append("the provisioning profile has expired")
     signed_for = profile.get("ProvisionedDevices", [])
@@ -332,7 +333,7 @@ def profile_problems(profile, bundle, now=None):
     return problems
 
 
-def inspect_ipa(ipa, work, expected_bundle=None):
+def inspect_ipa(ipa, work, expected_bundle=None, team=None):
     """Check the signed package itself and return its Info.plist and unpacked app."""
     unpacked = work / "check"
     shutil.rmtree(unpacked, ignore_errors=True)
@@ -349,7 +350,7 @@ def inspect_ipa(ipa, work, expected_bundle=None):
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
     if not raw:
         raise Stop("the app has no readable provisioning profile")
-    problems = profile_problems(plistlib.loads(raw), bundle)
+    problems = profile_problems(plistlib.loads(raw), bundle, team)
     if problems:
         raise Stop("do not install this build: " + "; ".join(problems))
     return info, apps[0]
@@ -385,17 +386,18 @@ def native_fingerprint(app):
         raise Stop(f"dependencies are not installed in {app['root']}")
     out = run(["node", tools[-1], "fingerprint:generate", "--platform", "ios"], cwd=folder, env=build_env(app))
     extras = {name: tree_digest(folder / name) for name in app.get("native_extra", [])}
+    if run(["git", "-C", folder, "ls-files", "ios"], check=False).strip():  # maintained by hand, not generated
+        extras["ios"] = tree_digest(folder / "ios")
     extras["recipe"] = {key: str(value) for key, value in app.items() if key not in ("root", "language", "background")}
     return combine_fingerprint(json.loads(out[out.index("{"):])["sources"], extras)
 
 
-def launch_link(info, metro_url):
-    """A scheme only this app should own. A shared one can open the wrong installed app."""
-    schemes = {s for entry in info.get("CFBundleURLTypes", []) for s in entry.get("CFBundleURLSchemes", []) if s.startswith("exp+")}
-    own = f"exp+{info['CFBundleIdentifier']}"
-    scheme = own if own in schemes else next(iter(schemes)) if len(schemes) == 1 else None
-    if not scheme:
-        raise Stop("this build has no single exp+ scheme, so it cannot open Expo from a link. Is expo-dev-client installed?")
+def launch_link(info, metro_url, scheme=None):
+    """Only a scheme this app alone has. Variants often share exp+<slug>, which can open the wrong one."""
+    scheme = scheme or f"exp+{info['CFBundleIdentifier']}"
+    schemes = [s for entry in info.get("CFBundleURLTypes", []) for s in entry.get("CFBundleURLSchemes", [])]
+    if scheme not in schemes:
+        raise Stop(f"this build has no {scheme} scheme, so it cannot open Expo from a link. See references/expo-setup.md")
     return f"{scheme}://expo-development-client/?url={quote(metro_url, safe='')}"
 
 
@@ -430,6 +432,13 @@ def proxies(config):
     return found
 
 
+def our_ports():
+    """Tailscale ports this skill opened, so that uninstall closes these and nothing else."""
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads((STATE / "serve.json").read_text())
+    return {}
+
+
 def serve(public, local):
     config = tailscale_json("serve", "status")
     current = proxies(config).get(public)
@@ -438,6 +447,7 @@ def serve(public, local):
     if str(public) in (config.get("TCP") or {}):
         raise Stop(f"Tailscale port {public} belongs to something else, not touching it")
     run(["tailscale", "serve", "--bg", f"--https={public}", f"http://127.0.0.1:{local}"])
+    (STATE / "serve.json").write_text(json.dumps({**our_ports(), str(public): local}))
 
 
 def publish_metro(port):
@@ -593,8 +603,18 @@ def install_page(name, language, background=None):
     photo = f' photo" style="--photo: url({quote(background)})' if background else ""
     text = json.loads((SKILL / "site/strings.json").read_text())[language]
     words = {**{key: html.escape(value) for key, value in text.items()}, "lang": language, "name": html.escape(name), "style": style, "photo": photo,
-             "title": html.escape(text["title"].format(name=name)), "strings": json.dumps(text, ensure_ascii=False)}
+             "title": html.escape(text["title"].format(name=name)), "strings": json.dumps(text, ensure_ascii=False).replace("<", "\\u003c")}
     return re.sub(r"{{(\w+)}}", lambda match: words[match[1]], (SKILL / "site/index.html").read_text())
+
+
+def new_release(app, name):
+    """A fresh folder with the page in the right language and the user's own files."""
+    release = SITE / ".releases" / f"{app['slug']}@{time.time_ns()}"
+    if (SETTINGS / "site").is_dir():
+        shutil.copytree(SETTINGS / "site", release)
+    release.mkdir(parents=True, exist_ok=True)
+    (release / "index.html").write_text(install_page(name, app["language"], app.get("background")))
+    return release
 
 
 def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
@@ -604,12 +624,8 @@ def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
         raise Stop(f"/{slug}/ already belongs to {old['bundle']}. Take it down with: off --app {slug}")
     ensure_server()
     base = page_url(slug)
-    release = SITE / ".releases" / f"{slug}@{time.time_ns()}"
-    if (SETTINGS / "site").is_dir():
-        shutil.copytree(SETTINGS / "site", release)
-    release.mkdir(parents=True, exist_ok=True)
     name = info.get("CFBundleDisplayName") or info["CFBundleName"]
-    (release / "index.html").write_text(install_page(name, app["language"], app.get("background")))
+    release = new_release(app, name)
     write_icon(app, unpacked, info, release / "icon.png")
     shutil.copy2(ipa, release / "app.ipa")
     (release / "manifest.plist").write_bytes(manifest(base, info))
@@ -656,29 +672,13 @@ def expo_button(app, info):
         if not port:
             say("EXPO: no Metro runs from this checkout. Start it the project's way, then run this again")
             return None
-        launch_link(info, "")
+        launch_link(info, "", app.get("scheme"))
         url = publish_metro(port)
         check_bundle(url)
-        return {"port": port, "folder": str(folder), "launch": launch_link(info, url)}
+        return {"port": port, "folder": str(folder), "launch": launch_link(info, url, app.get("scheme"))}
     except (Stop, OSError, ValueError, http.client.HTTPException) as error:
         say(f"EXPO: no button on the page. {error}")
         return None
-
-
-def replace_metadata(live, text, check):
-    """Swap build.json in one step, and put the old one back if the page stops answering."""
-    target, fresh = live / "build.json", live / ".build.json"
-    old = target.read_text()
-
-    def put(content):
-        fresh.write_text(content)
-        fresh.replace(target)
-    put(text)
-    try:
-        check()
-    except BaseException:
-        put(old)
-        raise
 
 
 def reuse(app, work, fingerprint):
@@ -689,7 +689,7 @@ def reuse(app, work, fingerprint):
     try:
         if digest_of(live / "app.ipa") != build["sha256"]:
             raise Stop("the published file changed")
-        info, _ = inspect_ipa(live / "app.ipa", work, app.get("bundle"))
+        info, _ = inspect_ipa(live / "app.ipa", work, app.get("bundle"), TEAM)
         launch_link(info, "")
         if (live / "manifest.plist").read_bytes() != manifest(page_url(app["slug"]), info):
             raise Stop("the address of this Mac changed")
@@ -698,10 +698,11 @@ def reuse(app, work, fingerprint):
         return None
     ensure_server()
     build.update(expo=expo_button(app, info), branch=branch_of(app["root"]))
-    fresh = live / ".index.html"
-    fresh.write_text(install_page(build["name"], app["language"], app.get("background")))
-    fresh.replace(live / "index.html")
-    replace_metadata(live, json.dumps(build), lambda: check_page(page_url(app["slug"]), live))
+    release = new_release(app, build["name"])
+    for name in ("app.ipa", "icon.png", "manifest.plist"):
+        shutil.copy2(live / name, release / name)
+    (release / "build.json").write_text(json.dumps(build))
+    swap_in(release, live, lambda: check_page(page_url(app["slug"]), release))
     return page_url(app["slug"])
 
 
@@ -734,7 +735,7 @@ def command_run(args):
                 ipa = build_expo(app, work) if expo else build_xcode(app, work)
                 if expo and native_fingerprint(app) != fingerprint:
                     raise Stop("native files changed during the build, run again")
-                info, unpacked = inspect_ipa(ipa, work, app.get("bundle"))
+                info, unpacked = inspect_ipa(ipa, work, app.get("bundle"), TEAM or app.get("team"))
                 base = publish(app, ipa, info, unpacked, fingerprint, expo_button(app, info) if expo else None)
             except (Stop, OSError) as error:
                 kept = f"\nthe page still has the previous build from {old['builtAt']}" if old else ""
@@ -763,6 +764,18 @@ def command_off(args):
     say(f"{args.app} is no longer published")
 
 
+def command_uninstall(_args):
+    current = proxies(tailscale_json("serve", "status"))
+    for public, local in {str(PUBLIC_PORT): LOCAL_PORT, **our_ports()}.items():
+        if current.get(int(public)) == local:
+            run(["tailscale", "serve", f"--https={public}", "off"])
+            say(f"closed Tailscale port {public}")
+    (STATE / "serve.json").unlink(missing_ok=True)
+    run(["launchctl", "bootout", f"gui/{os.getuid()}/{SERVER_LABEL}"], check=False)
+    (Path.home() / "Library/LaunchAgents" / f"{SERVER_LABEL}.plist").unlink(missing_ok=True)
+    say(f"the page server is gone. Builds are still in {STATE}, settings in {SETTINGS}")
+
+
 # ------------------------------------------------------------------ where it runs
 
 def builds_here():
@@ -784,7 +797,11 @@ def remote_arguments(args):
 
 
 def over_ssh(args):
-    script = f"PATH=/opt/homebrew/bin:/usr/local/bin:$PATH python3 {REMOTE_SCRIPT} {shlex.join(remote_arguments(args))}"
+    if os.environ.get("OTA_FORWARDED"):
+        raise Stop(f"{BUILD_HOST} does not recognise itself. Set build_host_name there to: scutil --get LocalHostName")
+    home, rest = ('"$HOME"/', REMOTE_SCRIPT[2:]) if REMOTE_SCRIPT.startswith("~/") else ("", REMOTE_SCRIPT)
+    script = (f"OTA_FORWARDED=1 PATH=/opt/homebrew/bin:/usr/local/bin:$PATH python3 {home}{shlex.quote(rest)} "
+              + shlex.join(remote_arguments(args)))
     command = f"/bin/sh -c {shlex.quote(script)}"  # the login shell there may be fish
     return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30",
                            BUILD_HOST, command]).returncode
@@ -835,7 +852,7 @@ def resolve_project(value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", default="run", choices=["run", "status", "off"])
+    parser.add_argument("command", nargs="?", default="run", choices=["run", "status", "off", "uninstall"])
     parser.add_argument("--project", help="checkout folder, absolute or under projects_root")
     parser.add_argument("--app", help="which app, when a project has several")
     parser.add_argument("--lang", default="en", choices=list(json.loads((SKILL / "site/strings.json").read_text())), help="language of the install page")
@@ -846,12 +863,12 @@ def main(argv=None):
         if not builds_here():
             return over_ssh(args)
         if sys.platform != "darwin":
-            raise Stop(f"only a Mac can build. Set build_host in {STATE / 'config.json'}")
+            raise Stop(f"only a Mac can build. Set build_host in {SETTINGS / 'config.json'}")
         if args.command == "run":
             args.project = str(resolve_project(args.project))
             if os.environ.get("SSH_CONNECTION"):
                 return in_desktop_session(args)
-        {"run": command_run, "status": command_status, "off": command_off}[args.command](args)
+        {"run": command_run, "status": command_status, "off": command_off, "uninstall": command_uninstall}[args.command](args)
     except Stop as error:
         say(f"STOPPED: {error}")
         return 1
