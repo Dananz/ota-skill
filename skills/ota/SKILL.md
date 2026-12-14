@@ -1,6 +1,6 @@
 ---
 name: ota
-description: Install an iPhone app on the user's own phone over the air, without a cable or TestFlight. Builds and signs the app on a Mac, checks the signature and returns one private Tailscale link to an install page, with a second button for Expo dev clients. Use when the user says "OTA", "install it on my phone", "send me an install link", or runs /ota. Not for TestFlight, App Store releases, simulators, Mac apps or websites.
+description: Install an iPhone app on the user's own phone over the air, without a cable or TestFlight. Builds and signs the app on a Mac, checks the signature and returns one private Tailscale link to an install page, with a second button for Expo dev clients. Use when the user says "OTA", "install it on my phone", "send me an install link", "תתקין לי באייפון", "תשלח לי לינק להתקנה", "תרים OTA", or runs /ota. Not for TestFlight, App Store releases, simulators, Mac apps or websites.
 ---
 
 # ota
@@ -10,11 +10,16 @@ One command builds the checkout you stand in, checks the signature, publishes it
 ```bash
 python3 <skill folder>/ota.py                        # build and publish
 python3 <skill folder>/ota.py --project <folder>     # another checkout
+python3 <skill folder>/ota.py --lang he              # install page in Hebrew
 python3 <skill folder>/ota.py status                 # what is published
 python3 <skill folder>/ota.py off --app <name>       # take one down
 ```
 
 Run it yourself. A build can take several minutes, so allow at least 30 or run it in the background.
+
+## Language
+
+Match the language of the conversation, without asking. Pass `--lang he` when the user writes Hebrew and `--lang en` otherwise, and write your reply and the link label in the user's language. The Hebrew page is right to left. To add a language, add it to `site/strings.json`.
 
 ## Pick the right checkout
 

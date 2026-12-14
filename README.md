@@ -2,7 +2,9 @@
 
 An agent skill that puts your iPhone app on your own phone, over the air. Say "OTA" and get back one private link. Open it in Safari, tap **Install on iPhone**, done. No cable, no TestFlight, no upload to anyone's server.
 
-![The install page](assets/page.png)
+| English | Hebrew |
+| --- | --- |
+| ![The install page in English](assets/page.png) | ![The install page in Hebrew](assets/page-he.png) |
 
 *Demo app.*
 
@@ -13,6 +15,7 @@ An agent skill that puts your iPhone app on your own phone, over the air. Say "O
 - Publishes one page per app over [Tailscale](https://tailscale.com), visible only to your own devices.
 - Adds an "OTA" ribbon to the icon of the built app, so you can tell it from the store version. Your project files are not changed for it.
 - Keeps the previous page when a build or a check fails.
+- Shows the page in English or Hebrew, matching the language you speak with your agent.
 - For Expo dev clients, adds a button that opens the app on the Metro server of the same checkout.
 - Can build on another Mac over SSH, including the signing step that normally fails there.
 

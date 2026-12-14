@@ -1,0 +1,34 @@
+{
+  "en": {
+    "dir": "ltr",
+    "title": "Install {name}",
+    "details": "Install details",
+    "version": "Version",
+    "size": "Size",
+    "built": "Built",
+    "install": "Install on iPhone",
+    "expo": "Open with Expo",
+    "expoOff": "Expo server is off",
+    "confirm": "iOS will ask you to confirm.",
+    "progress": "Progress shows on the Home Screen icon.",
+    "opening": "Opening the iOS install prompt…",
+    "after": "After you confirm, progress shows on the Home Screen icon.",
+    "failed": "Could not load the build details. Reload the page."
+  },
+  "he": {
+    "dir": "rtl",
+    "title": "התקנת {name}",
+    "details": "פרטי ההתקנה",
+    "version": "גרסה",
+    "size": "גודל",
+    "built": "נבנה",
+    "install": "התקנה ב־iPhone",
+    "expo": "פתיחה עם Expo",
+    "expoOff": "שרת Expo לא פעיל",
+    "confirm": "iOS יבקש אישור להתקנה.",
+    "progress": "ההתקדמות תופיע על האייקון במסך הבית.",
+    "opening": "פותח את מסך ההתקנה של iOS…",
+    "after": "אחרי האישור, ההתקדמות תופיע על האייקון במסך הבית.",
+    "failed": "לא ניתן לטעון את פרטי הגרסה. יש לרענן את העמוד."
+  }
+}

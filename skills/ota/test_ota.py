@@ -298,13 +298,25 @@ class Publishing(Folder):
             run.assert_not_called()
 
 
+class Language(unittest.TestCase):
+    def test_every_language_fills_the_whole_page(self):
+        languages = json.loads((ota.SKILL / "site/strings.json").read_text())
+        for code, text in languages.items():
+            self.assertEqual(text.keys(), languages["en"].keys(), code)
+            page = ota.install_page("A <b> {{dir}}", code)
+            self.assertIn(f'<html lang="{code}" dir="{text["dir"]}">', page)
+            self.assertIn("A &lt;b&gt;", page)
+            self.assertNotIn("<b>", page)
+            self.assertIn(text["install"], page)
+
+
 class Remote(unittest.TestCase):
     def test_build_needs_a_remote_folder(self):
         self.enterContext(mock.patch.object(ota, "BUILD_HOST", "me@mac"))
         with self.assertRaisesRegex(ota.Stop, "--project"):
-            ota.remote_arguments(Namespace(command="run", project=None, app=None, force=False))
-        got = ota.remote_arguments(Namespace(command="run", project="a b", app="x", force=True))
-        self.assertEqual(got, ["run", "--project", "a b", "--app", "x", "--force"])
+            ota.remote_arguments(Namespace(command="run", project=None, app=None, lang="en", force=False))
+        got = ota.remote_arguments(Namespace(command="run", project="a b", app="x", lang="he", force=True))
+        self.assertEqual(got, ["run", "--project", "a b", "--app", "x", "--lang", "he", "--force"])
 
 
 class Server(Folder):

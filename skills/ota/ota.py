@@ -379,7 +379,7 @@ def native_fingerprint(app):
         raise Stop(f"dependencies are not installed in {app['root']}")
     out = run(["node", tools[-1], "fingerprint:generate", "--platform", "ios"], cwd=folder, env=build_env(app))
     extras = {name: tree_digest(folder / name) for name in app.get("native_extra", [])}
-    extras["recipe"] = {key: str(value) for key, value in app.items() if key != "root"}
+    extras["recipe"] = {key: str(value) for key, value in app.items() if key not in ("root", "language")}
     return combine_fingerprint(json.loads(out[out.index("{"):])["sources"], extras)
 
 
@@ -581,6 +581,14 @@ def page_url(slug):
     return f"https://{tailnet_host()}:{PUBLIC_PORT}/{slug}"
 
 
+def install_page(name, language):
+    """The page in one language. To add a language, add it to strings.json."""
+    text = json.loads((SKILL / "site/strings.json").read_text())[language]
+    words = {**{key: html.escape(value) for key, value in text.items()}, "lang": language, "name": html.escape(name),
+             "title": html.escape(text["title"].format(name=name)), "strings": json.dumps(text, ensure_ascii=False)}
+    return re.sub(r"{{(\w+)}}", lambda match: words[match[1]], (SKILL / "site/index.html").read_text())
+
+
 def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
     slug, live = app["slug"], SITE / app["slug"]
     old = published(slug)
@@ -589,10 +597,9 @@ def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
     ensure_server()
     base = page_url(slug)
     release = SITE / ".releases" / f"{slug}@{time.time_ns()}"
-    shutil.copytree(SKILL / "site", release)
+    release.mkdir(parents=True)
     name = info.get("CFBundleDisplayName") or info["CFBundleName"]
-    page = release / "index.html"
-    page.write_text(page.read_text().replace("{{name}}", html.escape(name)))
+    (release / "index.html").write_text(install_page(name, app["language"]))
     write_icon(app, unpacked, info, release / "icon.png")
     shutil.copy2(ipa, release / "app.ipa")
     (release / "manifest.plist").write_bytes(manifest(base, info))
@@ -681,6 +688,9 @@ def reuse(app, work, fingerprint):
         return None
     ensure_server()
     build.update(expo=expo_button(app, info), branch=branch_of(app["root"]))
+    fresh = live / ".index.html"
+    fresh.write_text(install_page(build["name"], app["language"]))
+    fresh.replace(live / "index.html")
     replace_metadata(live, json.dumps(build), lambda: check_page(page_url(app["slug"]), live))
     return page_url(app["slug"])
 
@@ -699,7 +709,7 @@ def lock(slug):
 # ------------------------------------------------------------------ commands
 
 def command_run(args):
-    app = pick_app(args.project, args.app)
+    app = {**pick_app(args.project, args.app), "language": args.lang}
     with lock(app["slug"]) as work:
         expo = app["kind"] == "expo"
         fingerprint = native_fingerprint(app) if expo else None
@@ -750,7 +760,7 @@ def remote_arguments(args):
         raise Stop(f"builds run on {BUILD_HOST}. Pass --project with a folder there. "
                    "Local changes on this computer must be pushed and checked out there first")
     out = [args.command]
-    for name in ("project", "app"):
+    for name in ("project", "app", "lang"):
         if getattr(args, name):
             out += [f"--{name}", getattr(args, name)]
     return out + (["--force"] if args.force else [])
@@ -810,6 +820,7 @@ def main(argv=None):
     parser.add_argument("command", nargs="?", default="run", choices=["run", "status", "off"])
     parser.add_argument("--project", help="checkout folder, absolute or under projects_root")
     parser.add_argument("--app", help="which app, when a project has several")
+    parser.add_argument("--lang", default="en", choices=list(json.loads((SKILL / "site/strings.json").read_text())), help="language of the install page")
     parser.add_argument("--force", action="store_true", help="build even if native code is unchanged")
     args = parser.parse_args(argv)
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")
