@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090a">
+<title>Install {{name}}</title>
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+:root { color-scheme: dark; --ink: #08090a; --paper: #f4f2e9; --muted: rgb(244 242 233 / .68); --line: rgb(244 242 233 / .13); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100svh; background: var(--ink); color: var(--paper); font-family: system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.backdrop { position: fixed; inset: 0; background: radial-gradient(circle at 50% 30%, #2b2c31 0, #111215 48%, #08090a 100%); }
+main { position: relative; width: min(100%, 520px); min-height: 100svh; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+.hero { flex: 1; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 12px; text-align: center; animation: in .6s cubic-bezier(.2, .8, .2, 1) both; }
+.hero img { width: 92px; height: 92px; border-radius: 22px; box-shadow: 0 18px 36px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .12); }
+h1 { margin: 0; font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.sheet { padding: 18px; border: 1px solid var(--line); border-radius: 28px; background: rgb(8 10 10 / .82); -webkit-backdrop-filter: blur(28px); backdrop-filter: blur(28px); animation: in .6s .1s cubic-bezier(.2, .8, .2, 1) both; }
+dl { margin: 0 0 16px; padding: 4px 0 16px; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); text-align: center; }
+dl div + div { border-inline-start: 1px solid var(--line); }
+dt { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+dd { margin: 0; min-height: 20px; font-size: 14px; font-weight: 600; direction: ltr; font-variant-numeric: tabular-nums; }
+.button { position: relative; isolation: isolate; overflow: hidden; min-height: 58px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 9px; background: var(--paper); color: #07100e; font-size: 17px; font-weight: 600; text-decoration: none; transition: transform .16s ease; -webkit-tap-highlight-color: transparent; }
+.button:active { transform: scale(.98); }
+.button:focus-visible { outline: 3px solid var(--paper); outline-offset: 3px; }
+.button::before { content: ""; position: absolute; z-index: -1; inset: 0; background: #21d473; transform: scaleX(0); transform-origin: left; }
+.button.sent::before { transform: scaleX(1); transition: transform 1.2s cubic-bezier(.25, .8, .25, 1); }
+.second { margin-top: 10px; background: rgb(244 242 233 / .1); color: var(--paper); }
+.second[aria-disabled="true"] { color: var(--muted); pointer-events: none; }
+.i { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.note { min-height: 36px; margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
+.note span { display: block; }
+.branch { margin: 8px 0 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.branch bdi { overflow-wrap: anywhere; }
+.branch .i { width: 14px; height: 14px; }
+@keyframes in { from { opacity: 0; transform: translateY(14px); } }
+@media (max-height: 620px) { .hero img { width: 68px; height: 68px; border-radius: 16px; } .sheet { padding: 14px; } .button { min-height: 52px; } dl { margin-bottom: 12px; padding-bottom: 12px; } }
+@media (prefers-reduced-transparency: reduce) { .sheet { background: #08090a; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"></div>
+<main>
+<section class="hero"><img src="icon.png" alt=""><h1 dir="auto">{{name}}</h1></section>
+<section class="sheet" aria-label="Install details">
+<dl><div><dt>Version</dt><dd id="version"></dd></div><div><dt>Size</dt><dd id="size"></dd></div><div><dt>Built</dt><dd id="built"></dd></div></dl>
+<a class="button" id="install" href="#"><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z"/></svg><span>Install on iPhone</span></a>
+<a class="button second" id="expo" href="#" hidden><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M228,104a12,12,0,0,1-24,0V69l-59.51,59.51a12,12,0,0,1-17-17L187,52H152a12,12,0,0,1,0-24h64a12,12,0,0,1,12,12Zm-44,24a12,12,0,0,0-12,12v64H52V84h64a12,12,0,0,0,0-24H48A20,20,0,0,0,28,80V208a20,20,0,0,0,20,20H176a20,20,0,0,0,20-20V140A12,12,0,0,0,184,128Z"/></svg><span>Open with Expo</span></a>
+<p class="note" id="note" aria-live="polite"><span>iOS will ask you to confirm.</span><span>Progress shows on the Home Screen icon.</span></p>
+<p class="branch" id="branch" hidden><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M236,64a36,36,0,1,0-48,33.94V112a4,4,0,0,1-4,4H96a27.8,27.8,0,0,0-4,.29V97.94a36,36,0,1,0-24,0v60.12a36,36,0,1,0,24,0V144a4,4,0,0,1,4-4h88a28,28,0,0,0,28-28V97.94A36.07,36.07,0,0,0,236,64ZM80,52A12,12,0,1,1,68,64,12,12,0,0,1,80,52Zm0,152a12,12,0,1,1,12-12A12,12,0,0,1,80,204ZM200,76a12,12,0,1,1,12-12A12,12,0,0,1,200,76Z"/></svg><bdi></bdi></p>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const label = (el, text) => { el.querySelector("span").textContent = text; };
+$("install").href = "itms-services://?action=download-manifest&url=" + encodeURIComponent(new URL("manifest.plist", location.href).href);
+
+async function load() {
+  const reply = await fetch("build.json", { cache: "no-store" });
+  if (!reply.ok) throw new Error("build.json " + reply.status);
+  const build = await reply.json();
+  const date = new Date(build.builtAt);
+  const today = date.toDateString() === new Date().toDateString();
+  $("version").textContent = build.version;
+  $("size").textContent = (build.sizeBytes / 1e6).toFixed(1) + " MB";
+  $("built").textContent = date.toLocaleString(undefined, today ? { timeStyle: "short" } : { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  if (build.branch) {
+    $("branch").hidden = false;
+    $("branch").querySelector("bdi").textContent = build.branch;
+  }
+  $("expo").hidden = !build.expo;
+  if (build.expo) {
+    $("expo").href = build.expo.launch;
+    $("expo").setAttribute("aria-disabled", String(!build.expo.live));
+    label($("expo"), build.expo.live ? "Open with Expo" : "Expo server is off");
+  }
+}
+load().catch((error) => { console.error(error); $("note").textContent = "Could not load the build details. Reload the page."; });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load().catch(console.error); });
+
+$("install").addEventListener("click", () => {
+  $("install").classList.add("sent");
+  $("note").textContent = "Opening the iOS install prompt…";
+  setTimeout(() => {
+    $("install").classList.remove("sent");
+    $("note").textContent = "After you confirm, progress shows on the Home Screen icon.";
+  }, 2500);
+});
+</script>
+</body>
+</html>

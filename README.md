@@ -1,0 +1,56 @@
+# ota
+
+An agent skill that puts your iPhone app on your own phone, over the air. Say "OTA" and get back one private link. Open it in Safari, tap **Install on iPhone**, done. No cable, no TestFlight, no upload to anyone's server.
+
+![The install page](assets/page.png)
+
+*Demo app.*
+
+## What it does
+
+- Finds the app in the checkout, builds a Release archive and signs it with your development team.
+- Checks the signed package before it is published: signature, bundle ID, profile expiry and devices.
+- Publishes one page per app over [Tailscale](https://tailscale.com), visible only to your own devices.
+- Adds an "OTA" ribbon to the icon of the built app, so you can tell it from the store version. Your project files are not changed for it.
+- Keeps the previous page when a build or a check fails.
+- For Expo dev clients, adds a button that opens the app on the Metro server of the same checkout.
+- Can build on another Mac over SSH, including the signing step that normally fails there.
+
+## Requirements
+
+- A Mac with Xcode, signed in to a paid Apple Developer account. The iPhone must have been connected to it once.
+- Python 3.11 or later as `python3`.
+- Tailscale on the Mac and the iPhone, with HTTPS certificates enabled for the tailnet and the `tailscale` command on the Mac's `PATH`.
+
+SwiftUI and other native Xcode projects need no setup. Expo apps need a short entry, see [SKILL.md](skills/ota/SKILL.md#expo-apps). Capacitor is not supported yet.
+
+## Install
+
+```bash
+npx skills add Dananz/ota-skill -g
+```
+
+Or copy `skills/ota` into the folder your agent scans for skills, such as `~/.claude/skills`.
+
+Then ask your agent for an OTA from inside the app's project. Optional settings are in [SKILL.md](skills/ota/SKILL.md#configuration).
+
+## What it changes on your Mac
+
+- `~/.ota` holds builds, pages, logs and your settings.
+- A small web server starts at login (`~/Library/LaunchAgents/ota-skill.server.19800.plist`). It listens only on the Mac itself.
+- `tailscale serve` publishes it on port 9800 of your tailnet. It never uses Funnel, so nothing is public.
+- Xcode runs with `-allowProvisioningUpdates`, so it can create development certificates and profiles in your Apple account, as it does when you press Run.
+- If a folder has an XcodeGen `project.yml` and no Xcode project, it runs `xcodegen generate` there.
+
+To remove it:
+
+```bash
+tailscale serve --https=9800 off
+launchctl bootout gui/$(id -u)/ota-skill.server.19800
+rm ~/Library/LaunchAgents/ota-skill.server.19800.plist
+rm -r ~/.ota
+```
+
+## License
+
+MIT. Icons on the install page are from [Phosphor](https://phosphoricons.com), see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
