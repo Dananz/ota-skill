@@ -784,7 +784,8 @@ def remote_arguments(args):
 
 
 def over_ssh(args):
-    command = f"PATH=/opt/homebrew/bin:/usr/local/bin:$PATH python3 {REMOTE_SCRIPT} {shlex.join(remote_arguments(args))}"
+    script = f"PATH=/opt/homebrew/bin:/usr/local/bin:$PATH python3 {REMOTE_SCRIPT} {shlex.join(remote_arguments(args))}"
+    command = f"/bin/sh -c {shlex.quote(script)}"  # the login shell there may be fish
     return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30",
                            BUILD_HOST, command]).returncode
 
