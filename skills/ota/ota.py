@@ -535,12 +535,25 @@ def draw_icon(app, unpacked, info, target, size):
     run(["sips", "-s", "format", "png", "-Z", size, source, "--out", target])
 
 
-def manifest(base, info):
+def manifest(base, info, digest):
     name = info.get("CFBundleDisplayName") or info["CFBundleName"]
     return plistlib.dumps({"items": [{
-        "assets": [{"kind": "software-package", "url": f"{base}/app.ipa"}],
-        "metadata": {"bundle-identifier": info["CFBundleIdentifier"], "bundle-version": info["CFBundleVersion"],
-                     "kind": "software", "title": name}}]})
+        "assets": [{"kind": "software-package", "url": f"{base}/app-{digest}.ipa"},
+                   {"kind": "display-image", "url": f"{base}/icon.png"},
+                   {"kind": "full-size-image", "url": f"{base}/icon.png"}],
+        # Xcode exports the release version here, not the internal build number.
+        "metadata": {"bundle-identifier": info["CFBundleIdentifier"], "bundle-version": info["CFBundleShortVersionString"],
+                     "kind": "software", "platform-identifier": "com.apple.platform.iphoneos", "title": name}}]})
+
+
+def install_files(release, base, info, digest):
+    """Give iOS new URLs for new bytes. Keep the stable names for existing clients."""
+    data = manifest(base, info, digest)
+    name = f"manifest-{hashlib.sha256(data).hexdigest()}.plist"
+    (release / "manifest.plist").write_bytes(data)
+    os.link(release / "manifest.plist", release / name)
+    os.link(release / "app.ipa", release / f"app-{digest}.ipa")
+    return {"manifest": name, "buildNumber": info["CFBundleVersion"]}
 
 
 def point(live, release):
@@ -579,11 +592,15 @@ def check_page(base, folder):
     wanted = json.loads((folder / "build.json").read_text())
     fetch(f"{base}/", tries=8)
     got = json.loads(fetch(f"{base}/build.json", limit=65536))
-    if got["sha256"] != wanted["sha256"]:
+    if any(got.get(key) != wanted[key] for key in ("sha256", "manifest", "buildNumber")):
         raise Stop("the published page does not match this build")
-    if fetch(f"{base}/manifest.plist", limit=65536) != (folder / "manifest.plist").read_text():
+    data = fetch(f"{base}/{wanted['manifest']}", limit=65536)
+    if data != (folder / "manifest.plist").read_text():
         raise Stop("the published manifest does not match this build")
-    with urllib.request.urlopen(urllib.request.Request(f"{base}/app.ipa", method="HEAD"), timeout=10) as reply:
+    url = plistlib.loads(data.encode())["items"][0]["assets"][0]["url"]
+    if url != f"{base}/app-{wanted['sha256']}.ipa":
+        raise Stop("the manifest points to the wrong package")
+    with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10) as reply:
         if int(reply.headers["Content-Length"]) != (folder / "app.ipa").stat().st_size:
             raise Stop("the published app has the wrong size")
 
@@ -628,10 +645,12 @@ def publish(app, ipa, info, unpacked, fingerprint=None, expo=None):
     release = new_release(app, name)
     write_icon(app, unpacked, info, release / "icon.png")
     shutil.copy2(ipa, release / "app.ipa")
-    (release / "manifest.plist").write_bytes(manifest(base, info))
+    digest = digest_of(release / "app.ipa")
+    install = install_files(release, base, info, digest)
     (release / "build.json").write_text(json.dumps({
         "name": name, "bundle": info["CFBundleIdentifier"], "version": info["CFBundleShortVersionString"],
-        "sizeBytes": ipa.stat().st_size, "sha256": digest_of(release / "app.ipa"),
+        "sizeBytes": ipa.stat().st_size, "sha256": digest,
+        **install,
         "builtAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "branch": branch_of(app["root"]), "fingerprint": fingerprint, "expo": expo}))
     swap_in(release, live, lambda: check_page(base, release))
@@ -691,16 +710,15 @@ def reuse(app, work, fingerprint):
             raise Stop("the published file changed")
         info, _ = inspect_ipa(live / "app.ipa", work, app.get("bundle"), TEAM)
         launch_link(info, "")
-        if (live / "manifest.plist").read_bytes() != manifest(page_url(app["slug"]), info):
-            raise Stop("the address of this Mac changed")
     except (Stop, OSError, KeyError) as error:
         say(f"building again: {error}")
         return None
     ensure_server()
     build.update(expo=expo_button(app, info), branch=branch_of(app["root"]))
     release = new_release(app, build["name"])
-    for name in ("app.ipa", "icon.png", "manifest.plist"):
+    for name in ("app.ipa", "icon.png"):
         shutil.copy2(live / name, release / name)
+    build.update(install_files(release, page_url(app["slug"]), info, build["sha256"]))
     (release / "build.json").write_text(json.dumps(build))
     swap_in(release, live, lambda: check_page(page_url(app["slug"]), release))
     return page_url(app["slug"])

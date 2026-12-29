@@ -96,7 +96,8 @@ Update with `npx skills update -g`. Your settings are kept outside the skill.
 
 ## Features
 
-- **One page per app:** the link stays the same and always has the latest build, with its version, size, time and branch.
+- **One page per app:** the link stays the same and always has the latest build, with its version, build number, size, time and branch.
+- **In-place updates:** refresh the same page in Safari to install over an existing OTA build. Each new package gets its own download URL and an Xcode-compatible manifest.
 - **Checked before you tap:** signature, bundle ID, profile expiry and devices. If a build or a check fails, the previous page stays up.
 - **Expo button:** a dev client gets a second button that opens it on the Metro server of the same checkout. If no native code changed, the build is skipped.
 - **Your language:** English or Hebrew, right to left included. The agent follows the conversation. More languages go in one [JSON file](skills/ota/site/strings.json).

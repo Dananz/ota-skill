@@ -29,7 +29,7 @@ dd { margin: 0; min-height: 20px; font-size: 14px; font-weight: 600; direction: 
 [dir="rtl"] .button::before { transform-origin: right; }
 .button.sent::before { transform: scaleX(1); transition: transform 1.2s cubic-bezier(.25, .8, .25, 1); }
 .second { margin-top: 10px; background: rgb(244 242 233 / .1); color: var(--paper); }
-.second[aria-disabled="true"] { color: var(--muted); pointer-events: none; }
+.button[aria-disabled="true"] { color: var(--muted); pointer-events: none; }
 .i { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .note { min-height: 36px; margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; text-align: center; }
 .note span { display: block; }
@@ -49,7 +49,7 @@ dd { margin: 0; min-height: 20px; font-size: 14px; font-weight: 600; direction: 
 <section class="hero"><img src="icon.png" alt=""><h1 dir="auto">{{name}}</h1></section>
 <section class="sheet" aria-label="{{details}}">
 <dl><div><dt>{{version}}</dt><dd id="version"></dd></div><div><dt>{{size}}</dt><dd id="size"></dd></div><div><dt>{{built}}</dt><dd id="built"></dd></div></dl>
-<a class="button" id="install" href="#"><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z"/></svg><span>{{install}}</span></a>
+<a class="button" id="install" aria-disabled="true"><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M228,144v64a12,12,0,0,1-12,12H40a12,12,0,0,1-12-12V144a12,12,0,0,1,24,0v52H204V144a12,12,0,0,1,24,0Zm-108.49,8.49a12,12,0,0,0,17,0l40-40a12,12,0,0,0-17-17L140,115V32a12,12,0,0,0-24,0v83L96.49,95.51a12,12,0,0,0-17,17Z"/></svg><span>{{install}}</span></a>
 <a class="button second" id="expo" href="#" hidden><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M228,104a12,12,0,0,1-24,0V69l-59.51,59.51a12,12,0,0,1-17-17L187,52H152a12,12,0,0,1,0-24h64a12,12,0,0,1,12,12Zm-44,24a12,12,0,0,0-12,12v64H52V84h64a12,12,0,0,0,0-24H48A20,20,0,0,0,28,80V208a20,20,0,0,0,20,20H176a20,20,0,0,0,20-20V140A12,12,0,0,0,184,128Z"/></svg><span>{{expo}}</span></a>
 <p class="note" id="note" aria-live="polite"><span>{{confirm}}</span><span>{{progress}}</span></p>
 <p class="branch" id="branch" hidden><svg class="i" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M236,64a36,36,0,1,0-48,33.94V112a4,4,0,0,1-4,4H96a27.8,27.8,0,0,0-4,.29V97.94a36,36,0,1,0-24,0v60.12a36,36,0,1,0,24,0V144a4,4,0,0,1,4-4h88a28,28,0,0,0,28-28V97.94A36.07,36.07,0,0,0,236,64ZM80,52A12,12,0,1,1,68,64,12,12,0,0,1,80,52Zm0,152a12,12,0,1,1,12-12A12,12,0,0,1,80,204ZM200,76a12,12,0,1,1,12-12A12,12,0,0,1,200,76Z"/></svg><bdi></bdi></p>
@@ -59,7 +59,6 @@ dd { margin: 0; min-height: 20px; font-size: 14px; font-weight: 600; direction: 
 const text = {{strings}};
 const $ = (id) => document.getElementById(id);
 const label = (el, words) => { el.querySelector("span").textContent = words; };
-$("install").href = "itms-services://?action=download-manifest&url=" + encodeURIComponent(new URL("manifest.plist", location.href).href);
 
 async function load() {
   const reply = await fetch("build.json", { cache: "no-store" });
@@ -67,7 +66,10 @@ async function load() {
   const build = await reply.json();
   const date = new Date(build.builtAt);
   const today = date.toDateString() === new Date().toDateString();
-  $("version").textContent = build.version;
+  const manifest = new URL(build.manifest || "manifest.plist", location.href);
+  $("install").href = "itms-services://?action=download-manifest&url=" + encodeURIComponent(manifest.href);
+  $("install").removeAttribute("aria-disabled");
+  $("version").textContent = build.buildNumber ? build.version + " (" + build.buildNumber + ")" : build.version;
   $("size").textContent = (build.sizeBytes / 1e6).toFixed(1) + " MB";
   $("built").textContent = date.toLocaleString(document.documentElement.lang, today ? { timeStyle: "short" } : { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
   if (build.branch) {

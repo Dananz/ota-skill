@@ -1,6 +1,8 @@
 ---
 name: ota
 description: Install an iPhone app on the user's own phone over the air, without a cable or TestFlight. Builds and signs the app on a Mac, checks the signature and returns one private Tailscale link to an install page, with a second button for Expo dev clients. Use when the user says "OTA", "install it on my phone", "send me an install link", "תתקין לי באייפון", "תשלח לי לינק להתקנה", "תרים OTA", or runs /ota. Not for TestFlight, App Store releases, simulators, Mac apps or websites.
+metadata:
+  version: "1.0.0"
 ---
 
 # ota
@@ -33,6 +35,7 @@ Give the `LINK:` value as a labelled Markdown link on its own line, say which br
 
 - If the output says `STOPPED`, nothing new was published. Give the reason. Never send the old link as if it were new.
 - If it says `ICON: no OTA ribbon`, the build is fine and keeps its normal icon. Mention it.
+- For updates, ask the user to refresh the same page and check the version and build number before installing over the existing app. Deleting the app can erase local data.
 - A published page is not proof that the app installed. Only the user can confirm that.
 
 ## Personal settings

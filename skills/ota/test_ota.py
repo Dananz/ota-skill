@@ -1,5 +1,6 @@
 """Run: python3 -m unittest test_ota   (from this folder)"""
 import json
+import plistlib
 import subprocess
 import tempfile
 import threading
@@ -223,6 +224,15 @@ class Expo(Folder):
 
 
 class Publishing(Folder):
+    def test_manifest_matches_xcode_over_the_air_export(self):
+        info = {"CFBundleName": "Demo", "CFBundleIdentifier": "example.demo",
+                "CFBundleShortVersionString": "1.2.3", "CFBundleVersion": "45"}
+        item = plistlib.loads(ota.manifest("https://example.com/demo", info, "abc"))["items"][0]
+        self.assertEqual(item["metadata"], {
+            "bundle-identifier": "example.demo", "bundle-version": "1.2.3",
+            "kind": "software", "platform-identifier": "com.apple.platform.iphoneos", "title": "Demo"})
+        self.assertEqual({a["kind"] for a in item["assets"]}, {"software-package", "display-image", "full-size-image"})
+
     def release(self, name, text):
         folder = self.root / ".releases" / name
         folder.mkdir(parents=True)
@@ -257,9 +267,10 @@ class Publishing(Folder):
         self.assertEqual(ota.proxies(config("http://127.0.0.1:7/sub")), {})
 
     def test_refresh_keeps_the_app_and_renews_everything_else(self):
+        info = {"CFBundleVersion": "4", "CFBundleShortVersionString": "1.0", "CFBundleName": "Shop", "CFBundleIdentifier": "demo.shop"}
         with mock.patch.object(ota, "SITE", self.root), mock.patch.object(ota, "SETTINGS", self.root / "mine"), \
-                mock.patch.multiple(ota, inspect_ipa=mock.Mock(return_value=({}, None)), launch_link=mock.Mock(), ensure_server=mock.Mock(),
-                                    manifest=mock.Mock(return_value=b"m"), expo_button=mock.Mock(return_value=None), page_url=mock.Mock(), branch_of=mock.Mock(return_value="b")):
+                mock.patch.multiple(ota, inspect_ipa=mock.Mock(return_value=(info, None)), launch_link=mock.Mock(), ensure_server=mock.Mock(),
+                                    expo_button=mock.Mock(return_value=None), page_url=mock.Mock(return_value="https://example.com/shop"), branch_of=mock.Mock(return_value="b")):
             old = self.release("shop@1", "old")
             for name, data in (("app.ipa", b"ipa"), ("icon.png", b"i"), ("manifest.plist", b"m"), ("index.html", b"old page")):
                 (old / name).write_bytes(data)
@@ -275,6 +286,10 @@ class Publishing(Folder):
             self.assertIn('lang="he"', (self.root / "shop/index.html").read_text())
             self.assertEqual((self.root / "shop/custom.css").read_text(), "new")
             self.assertEqual((self.root / "shop/app.ipa").read_bytes(), b"ipa")
+            build = ota.published("shop")
+            self.assertEqual(build["buildNumber"], "4")
+            item = plistlib.loads((self.root / "shop" / build["manifest"]).read_bytes())["items"][0]
+            self.assertEqual((self.root / "shop" / item["assets"][0]["url"].split("/")[-1]).read_bytes(), b"ipa")
 
     def test_uninstall_closes_only_its_own_ports(self):
         self.write("serve.json", json.dumps({"8081": 8081, "9801": 5}))
@@ -376,6 +391,35 @@ class Server(Folder):
                 return reply.status, reply.read()
         except urllib.error.HTTPError as error:
             return error.code, b""
+
+    def test_changed_package_gets_fresh_install_urls_even_with_same_version(self):
+        web = server.make_server(self.root, 0)
+        self.port = web.server_port
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        base = f"http://127.0.0.1:{self.port}/demo"
+        app = {"slug": "demo", "root": self.root, "language": "he"}
+        info = {"CFBundleName": "Demo", "CFBundleIdentifier": "example.demo",
+                "CFBundleShortVersionString": "1.0.0", "CFBundleVersion": "7"}
+        packages, manifests = set(), set()
+        with mock.patch.object(server.Handler, "log_message"), mock.patch.object(ota, "SITE", self.root), \
+                mock.patch.object(ota, "SETTINGS", self.root / "empty"), mock.patch.object(ota, "ensure_server"), \
+                mock.patch.object(ota, "write_icon"), mock.patch.object(ota, "page_url", return_value=base):
+            for body in ("first", "other"):
+                ota.publish(app, self.write("out.ipa", body), info, None)
+                build = json.loads(self.get("/demo/build.json")[1])
+                path = "/demo/" + build["manifest"]
+                item = plistlib.loads(self.get(path)[1])["items"][0]
+                url = item["assets"][0]["url"]
+                with urllib.request.urlopen(url) as response:
+                    self.assertEqual(response.read(), body.encode())
+                packages.add(url)
+                manifests.add(path)
+            self.assertEqual(len(packages), 2)
+            self.assertEqual(len(manifests), 2)
+            self.assertEqual(build.get("buildNumber"), "7")
+            self.assertEqual(self.get("/demo/app.ipa"), (200, b"other"))
 
     def test_serves_pages_and_nothing_else(self):
         self.write("demo/index.html", "page")
